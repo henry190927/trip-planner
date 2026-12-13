@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { AnimatePresence, motion, type PanInfo } from 'motion/react'
+import { useState, type PointerEvent } from 'react'
+import { AnimatePresence, motion, useDragControls, type PanInfo } from 'motion/react'
 import type { Trigger, Trip } from '../types'
 import { triggers } from '../schema'
 import { triggerLabels } from '../lib/triggers'
@@ -86,6 +86,13 @@ export default function DayView({ trip, now, phase, focus }: { trip: Trip; now: 
     setIndex(next)
   }
 
+  // 左右滑換天：從可以橫向捲動的列（例如「遇到狀況？」）開始的手勢留給那一列自己捲，不換天
+  const dragControls = useDragControls()
+  const startDrag = (e: PointerEvent) => {
+    if ((e.target as Element).closest('[data-own-scroll]')) return
+    dragControls.start(e)
+  }
+
   const onDragEnd = (_: unknown, info: PanInfo) => {
     const dir = swipeDirection(info.offset, info.velocity)
     if (dir) go(index + dir)
@@ -143,13 +150,19 @@ export default function DayView({ trip, now, phase, focus }: { trip: Trip; now: 
             exit="exit"
             transition={{ type: 'spring', bounce: 0, duration: 0.35 }}
             drag="x"
+            dragControls={dragControls}
+            dragListener={false}
+            onPointerDown={startDrag}
             dragConstraints={{ left: 0, right: 0 }}
             dragElastic={0.18}
             dragDirectionLock
             onDragEnd={onDragEnd}
-            className="touch-pan-y"
           >
-            <div className="soft-shadow relative mb-4 mt-1 flex items-center overflow-hidden rounded-[2rem] bg-cream p-5">
+            {/*
+              左右滑換天要靠 touch-pan-y（手指左右移動交給程式、上下照常捲動），但只能加在下面各區塊上，不能加在外層：
+              iPhone Safari 會把外層的 touch-pan-y 一路套到裡面，「遇到狀況？」那一列就不能左右捲，手勢還會被換天搶走
+            */}
+            <div className="soft-shadow relative mb-4 mt-1 flex touch-pan-y items-center overflow-hidden rounded-[2rem] bg-cream p-5">
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-extrabold text-peach-ink">
                   DAY {index + 1}・{formatDate(day.date)}
@@ -164,8 +177,8 @@ export default function DayView({ trip, now, phase, focus }: { trip: Trip; now: 
 
             {scenarios.length > 0 && (
               <div className="mb-4 rounded-3xl bg-card/70 px-3 py-2.5">
-                <p className="px-1 text-xs font-extrabold text-mute">遇到狀況？點一下看有哪些備案</p>
-                <div className="no-scrollbar mt-2 flex gap-1.5 overflow-x-auto">
+                <p className="touch-pan-y px-1 text-xs font-extrabold text-mute">遇到狀況？點一下看有哪些備案</p>
+                <div data-own-scroll className="no-scrollbar mt-2 flex gap-1.5 overflow-x-auto">
                   {scenarios.map((t) => {
                     const Icon = triggerIcons[t]
                     const active = scenario === t
@@ -193,7 +206,7 @@ export default function DayView({ trip, now, phase, focus }: { trip: Trip; now: 
               </div>
             )}
 
-            <ol>
+            <ol className="touch-pan-y">
               {items.map((item, i) => (
                 <TimelineItem
                   key={`${item.time}-${item.title}`}
@@ -206,7 +219,7 @@ export default function DayView({ trip, now, phase, focus }: { trip: Trip; now: 
                 />
               ))}
             </ol>
-            <p className="mt-6 text-center text-xs font-bold text-mute">← 左右滑動切換天數 →</p>
+            <p className="mt-6 touch-pan-y text-center text-xs font-bold text-mute">← 左右滑動切換天數 →</p>
           </motion.div>
         </AnimatePresence>
       </div>

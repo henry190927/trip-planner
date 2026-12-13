@@ -75,6 +75,37 @@ test('往上捲時手指往旁邊偏，不會切到下一天', async ({ page }) 
   await expect(page.getByRole('heading', { name: '逛街・第二場' })).toHaveCount(0)
 })
 
+test('在「遇到狀況？」那一列左右滑，是捲動那一列，不會切到別天', async ({ page }) => {
+  await page.goto(`./${trip}`)
+  await page.getByRole('button', { name: /DAY 2/ }).click()
+  const row = page.getByText('遇到狀況？點一下看有哪些備案').locator('..').getByRole('button').first().locator('..')
+  const box = (await row.boundingBox())!
+  await page.mouse.move(box.x + box.width - 10, box.y + box.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(box.x + 10, box.y + box.height / 2, { steps: 8 })
+  await page.mouse.up()
+  await page.waitForTimeout(500)
+  await expect(page.getByRole('button', { name: /DAY 2/ })).toHaveAttribute('aria-pressed', 'true')
+  // iPhone Safari 會把上層的 touch-action: pan-y 套到這一列，讓它不能左右捲：這一列和它的上層都不能限制成只能上下捲
+  const restricted = await row.evaluate((el) => {
+    const found: string[] = []
+    for (let e: Element | null = el; e; e = e.parentElement) {
+      const ta = getComputedStyle(e).touchAction
+      if (ta !== 'auto' && !ta.includes('pan-x') && ta !== 'manipulation') found.push(`${e.tagName}.${e.className}: ${ta}`)
+    }
+    return found
+  })
+  expect(restricted).toEqual([])
+
+  // 同一天的其他地方照樣可以滑動換天
+  const card = (await page.getByRole('heading', { name: '逛街・第二場' }).boundingBox())!
+  await page.mouse.move(card.x + 200, card.y + 200)
+  await page.mouse.down()
+  await page.mouse.move(card.x + 20, card.y + 200, { steps: 8 })
+  await page.mouse.up()
+  await expect(page.getByRole('button', { name: /DAY 3/ })).toHaveAttribute('aria-pressed', 'true')
+})
+
 // 回歸測試：離開「交通 / 資訊 / 清單」分頁時曾經整頁空白（effect 回傳了 scrollTo 的 Promise）。
 // 當機發生在舊分頁退場動畫結束、真正卸載的時候，所以每次切換都要等動畫跑完再檢查。
 test('用底部導覽列切遍所有分頁，畫面都不會消失', async ({ page }) => {
