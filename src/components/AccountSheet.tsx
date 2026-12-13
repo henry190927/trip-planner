@@ -25,6 +25,7 @@ function InviteLink({ url, onDone }: { url: string; onDone: () => void }) {
     <div className="mt-3 rounded-2xl bg-cream p-3">
       <p className="break-all font-mono text-[11px] leading-relaxed text-mute">{url}</p>
       <p className="mt-1 text-[11px] font-bold text-peach-ink">24 小時內有效，用一次就失效。只傳給要加入的人。</p>
+      <p className="mt-1 text-[11px] text-mute">請對方用 Safari（Android 用 Chrome）打開，不要直接在 LINE、IG 裡點開。</p>
       <div className="mt-2 flex flex-wrap gap-2">
         <button type="button" onClick={() => void copy()} className="inline-flex items-center gap-1 rounded-full bg-card px-3 py-1.5 text-xs font-bold">
           {copied ? <Check className="size-3.5" /> : <Copy className="size-3.5" />}
