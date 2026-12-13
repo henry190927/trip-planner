@@ -23,6 +23,8 @@ function phaseText(trip: Trip) {
 export default function TripList() {
   const trips = useTripList()
   const status = useAuth((s) => s.status)
+  // 用邀請連結先進入、還沒建立 passkey：在帳號按鈕旁邊提醒
+  const needsPasskey = useAuth((s) => s.user?.passkeyHere === false)
   const loading = useTrips((s) => s.status === 'loading' || s.status === 'idle')
   const [account, setAccount] = useState(false)
   const ask = useChat((s) => s.ask)
@@ -35,14 +37,21 @@ export default function TripList() {
             離線中
           </span>
         ) : (
-          <button
-            type="button"
-            onClick={() => setAccount(true)}
-            aria-label="帳號"
-            className="flex size-10 items-center justify-center rounded-full active:bg-cream"
-          >
-            <CircleUserRound className="size-6" />
-          </button>
+          <div className="flex items-center gap-1">
+            {needsPasskey && (
+              <button type="button" onClick={() => setAccount(true)} className="rounded-full bg-butter px-3 py-1.5 text-xs font-bold">
+                設定 passkey
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setAccount(true)}
+              aria-label="帳號"
+              className="flex size-10 items-center justify-center rounded-full active:bg-cream"
+            >
+              <CircleUserRound className="size-6" />
+            </button>
+          </div>
         )}
       </div>
       <header className="relative flex items-end justify-between pb-4 pt-2">

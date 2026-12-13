@@ -79,6 +79,8 @@ export interface Account {
   id: string
   name: string
   credentials: { id: string; label: string; createdAt: string; lastUsedAt?: string }[]
+  /** 目前這台裝置有沒有建立 passkey；false 是用邀請連結先進入的 */
+  passkeyHere: boolean
 }
 
 export const fetchMe = () => request<{ user: Account }>('/api/me', { cache: 'no-store' })
@@ -90,6 +92,11 @@ export const inviteOptions = (code: string, name?: string) =>
   post<{ options: unknown; challengeId: string }>('/api/auth/invite/options', { code, ...(name && { name }) })
 export const inviteVerify = (code: string, challengeId: string, response: unknown) =>
   post<{ user: Account }>('/api/auth/invite/verify', { code, challengeId, response })
+/** 用邀請連結先進入，不建立 passkey */
+export const inviteSkip = (code: string, name?: string) => post<{ user: Account }>('/api/auth/invite/skip', { code, ...(name && { name }) })
+/** 已登入、替目前這台裝置補建 passkey */
+export const passkeyOptions = () => post<{ options: unknown; challengeId: string }>('/api/auth/passkey/options')
+export const passkeyVerify = (challengeId: string, response: unknown) => post<{ user: Account }>('/api/auth/passkey/verify', { challengeId, response })
 export const logout = () => post<{ ok: true }>('/api/auth/logout')
 /** device：給自己的新裝置；person：邀請新旅伴（名字由對方加入時自己填） */
 export const createInvite = (kind: 'device' | 'person') => post<{ code: string; expiresAt: string }>('/api/auth/invites', { for: kind })

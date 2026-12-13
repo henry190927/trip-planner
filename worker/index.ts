@@ -4,10 +4,13 @@ import { applyOps } from '../src/lib/ops'
 import { runAgent, type ChatEvent, type ChatImage, type ChatMessage } from './agent'
 import {
   AuthError,
+  addPasskeyOptions,
+  addPasskeyVerify,
   createInvite,
   currentUser,
   endSession,
   inviteInfo,
+  joinWithoutPasskey,
   loginOptions,
   loginVerify,
   publicUser,
@@ -17,7 +20,7 @@ import {
   renameUser,
   sameOrigin,
   sessionCookie,
-  type User,
+  type SignedIn,
 } from './auth'
 import { imageError } from './images'
 import type { Env } from './env'
@@ -34,6 +37,8 @@ export { GeminiRelay } from './relay-object'
 //   GET  /api/me                          目前登入的人
 //   POST /api/auth/login/options|verify   用 passkey 登入
 //   POST /api/auth/invite/info|options|verify  用邀請連結建立 passkey（新旅伴或新裝置）
+//   POST /api/auth/invite/skip            用邀請連結先進入，不建立 passkey
+//   POST /api/auth/passkey/options|verify 已登入、替目前這台裝置補建 passkey
 //   POST /api/auth/logout
 //   POST /api/auth/invites                產生邀請連結：{ for: 'device' } 給自己的新裝置、{ for: 'person' } 邀請新旅伴
 //   POST /api/auth/credentials/remove     刪掉一台裝置的 passkey
@@ -152,7 +157,7 @@ async function authRoutes(req: Request, env: Env, path: string): Promise<Respons
     case '/api/auth/login/verify': {
       const body = await readBody<{ challengeId?: unknown; response?: AuthenticationResponseJSON }>(req)
       const { user, setCookie } = await loginVerify(req, env, body)
-      return withCookie(json({ user: publicUser(user) }), setCookie)
+      return withCookie(json({ user: publicUser(user, true) }), setCookie)
     }
     case '/api/auth/invite/info':
       return json(await inviteInfo(env, (await readBody<{ code?: unknown }>(req)).code))
@@ -163,7 +168,11 @@ async function authRoutes(req: Request, env: Env, path: string): Promise<Respons
     case '/api/auth/invite/verify': {
       const body = await readBody<{ code?: unknown; challengeId?: unknown; response?: RegistrationResponseJSON }>(req)
       const { user, setCookie } = await registerVerify(req, env, body)
-      return withCookie(json({ user: publicUser(user) }), setCookie)
+      return withCookie(json({ user: publicUser(user, true) }), setCookie)
+    }
+    case '/api/auth/invite/skip': {
+      const { user, setCookie } = await joinWithoutPasskey(env, await readBody<{ code?: unknown; name?: unknown }>(req))
+      return withCookie(json({ user: publicUser(user, false) }), setCookie)
     }
     case '/api/auth/logout':
       await endSession(req, env)
@@ -172,8 +181,10 @@ async function authRoutes(req: Request, env: Env, path: string): Promise<Respons
   return undefined
 }
 
-async function signedInRoutes(req: Request, env: Env, path: string, user: User, ctx: ExecutionContext): Promise<Response> {
-  if (req.method === 'GET' && path === '/api/me') return json({ user: publicUser(user) })
+async function signedInRoutes(req: Request, env: Env, path: string, signedIn: SignedIn, ctx: ExecutionContext): Promise<Response> {
+  const { user } = signedIn
+  const passkeyHere = !!signedIn.credentialId
+  if (req.method === 'GET' && path === '/api/me') return json({ user: publicUser(user, passkeyHere) })
 
   if (req.method === 'GET' && path === '/api/models') return json({ models: await modelStatus(env) })
 
@@ -210,7 +221,13 @@ async function signedInRoutes(req: Request, env: Env, path: string, user: User, 
   }
   if (path === '/api/auth/profile') {
     const next = await renameUser(env, user, (await readBody<{ name?: unknown }>(req)).name)
-    return json({ user: publicUser(next) })
+    return json({ user: publicUser(next, passkeyHere) })
+  }
+  if (path === '/api/auth/passkey/options') return json(await addPasskeyOptions(req, env, signedIn))
+  if (path === '/api/auth/passkey/verify') {
+    const body = await readBody<{ challengeId?: unknown; response?: RegistrationResponseJSON }>(req)
+    const { user: next } = await addPasskeyVerify(req, env, signedIn, body)
+    return json({ user: publicUser(next, true) })
   }
   if (path === '/api/auth/credentials/remove') {
     await removeCredential(env, user, (await readBody<{ id?: unknown }>(req)).id)
@@ -275,7 +292,7 @@ export default {
 
       const session = await currentUser(req, env)
       if (!session) return json({ error: '請先登入' }, 401)
-      return withCookie(await signedInRoutes(req, env, url.pathname, session.user, ctx), session.setCookie)
+      return withCookie(await signedInRoutes(req, env, url.pathname, session, ctx), session.setCookie)
     } catch (e) {
       if (e instanceof AuthError) return json({ error: e.message }, e.status)
       console.error(e)

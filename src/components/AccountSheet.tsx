@@ -1,14 +1,55 @@
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'motion/react'
-import { Check, Copy, LoaderCircle, LogOut, Pencil, Share, Smartphone, Trash2, UserPlus, X } from 'lucide-react'
+import { Check, Copy, Fingerprint, LoaderCircle, LogOut, Pencil, Share, Smartphone, Trash2, UserPlus, X } from 'lucide-react'
 import { createInvite, removeCredential } from '../lib/api'
-import { useAuth } from '../lib/authStore'
+import { isCancelled, useAuth } from '../lib/authStore'
 import { relativeTime } from '../lib/dates'
 import { inviteUrl } from '../lib/router'
+import { InAppNotice, PasskeyHelp } from './PasskeyHelp'
 import { Card, SectionTitle } from './ui'
 
 const errorMessage = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+/** 用邀請連結先進入的裝置：提醒並讓她在這裡補建 passkey */
+function AddPasskey() {
+  const addPasskey = useAuth((s) => s.addPasskey)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [showHelp, setShowHelp] = useState(false)
+  const run = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      await addPasskey()
+    } catch (e) {
+      if (isCancelled(e)) setShowHelp(true)
+      else setError(errorMessage(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <Card className="mt-4 flex flex-col items-center bg-butter/60 text-center">
+      <p className="font-black">這台裝置還沒設定 passkey</p>
+      <p className="mt-1 text-xs leading-relaxed text-mute">
+        現在是用邀請連結直接進來的。30 天沒打開或清掉瀏覽器資料就會被登出，設定好之後用 Face ID 就能登入。
+      </p>
+      <InAppNotice />
+      <button
+        type="button"
+        onClick={() => void run()}
+        disabled={busy}
+        className="mt-3 inline-flex items-center gap-2 rounded-full bg-sky/50 px-4 py-2 text-sm font-black text-sky-ink disabled:opacity-60"
+      >
+        {busy ? <LoaderCircle className="size-4 animate-spin" /> : <Fingerprint className="size-4" />}
+        建立 passkey
+      </button>
+      <PasskeyHelp open={showHelp} onToggle={() => setShowHelp((v) => !v)} />
+      {error && <p className="mt-3 rounded-2xl bg-peach/40 px-3 py-2 text-sm font-bold text-peach-ink">{error}</p>}
+    </Card>
+  )
+}
 
 function InviteLink({ url, onDone }: { url: string; onDone: () => void }) {
   const [copied, setCopied] = useState(false)
@@ -103,6 +144,7 @@ export default function AccountSheet({ open, onClose }: { open: boolean; onClose
             </header>
 
             <div className="flex-1 overflow-y-auto px-4 pb-6">
+              {user.passkeyHere === false && <AddPasskey />}
               <SectionTitle>名字</SectionTitle>
               {editingName === undefined ? (
                 <Card className="flex items-center gap-3 py-3">
@@ -145,7 +187,8 @@ export default function AccountSheet({ open, onClose }: { open: boolean; onClose
               )}
 
               <SectionTitle>我的裝置</SectionTitle>
-              <Card className="divide-y-2 divide-cream p-0">
+              {user.credentials.length === 0 && <p className="px-1 text-xs text-mute">還沒有裝置設定 passkey。</p>}
+              <Card className={`divide-y-2 divide-cream p-0 ${user.credentials.length === 0 ? 'hidden' : ''}`}>
                 {user.credentials.map((c) => (
                   <div key={c.id} className="px-4 py-3">
                     <div className="flex items-center gap-3">

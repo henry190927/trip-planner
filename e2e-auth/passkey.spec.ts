@@ -98,6 +98,36 @@ test('邀請連結 → 建立 passkey → 看得到行程；登出後用 passkey
   expect(busan.log[0]).toMatchObject({ by: '小美' })
 })
 
+test('建立 passkey 卡住時先進入看行程，之後在「帳號」補建，再用 passkey 登入', async ({ page }) => {
+  const code = seedInvite()
+  await page.goto(`/#/join/${code}`)
+  await page.getByRole('textbox', { name: '你的名字' }).fill('小美')
+  await page.getByRole('button', { name: '先進入，之後再設定' }).click()
+  await expect(page.getByRole('heading', { name: '首爾' })).toBeVisible()
+  const me = (await (await page.request.get(`${site}/api/me`)).json()) as { user: { name: string; passkeyHere: boolean; credentials: unknown[] } }
+  expect(me.user).toMatchObject({ name: '小美', passkeyHere: false, credentials: [] })
+
+  // 同一個邀請連結不能再用
+  const again = await page.request.post(`${site}/api/auth/invite/skip`, { headers: { origin: site }, data: { code, name: '別人' } })
+  expect(again.status()).toBe(410)
+
+  // 首頁提醒 → 帳號裡補建 passkey
+  await addAuthenticator(page)
+  await page.getByRole('button', { name: '設定 passkey' }).click()
+  await expect(page.getByText('這台裝置還沒設定 passkey')).toBeVisible()
+  await page.getByRole('dialog', { name: '帳號' }).getByRole('button', { name: '建立 passkey' }).click()
+  await expect(page.getByText('這台裝置還沒設定 passkey')).toBeHidden()
+  const after = (await (await page.request.get(`${site}/api/me`)).json()) as typeof me
+  expect(after.user.passkeyHere).toBe(true)
+  expect(after.user.credentials).toHaveLength(1)
+
+  // 登出後用剛建的 passkey 登入
+  await page.getByRole('button', { name: '登出這台裝置' }).click()
+  await page.getByRole('button', { name: '用 Face ID／指紋登入' }).click()
+  await expect(page.getByRole('heading', { name: '首爾' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '設定 passkey' })).toBeHidden()
+})
+
 test('從別的網站送來的修改請求一律擋掉', async ({ request }) => {
   const res = await request.post(`${site}/api/auth/login/options`, { headers: { origin: 'https://evil.example' } })
   expect(res.status()).toBe(403)

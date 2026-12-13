@@ -10,6 +10,7 @@ export const testUser = {
     { id: 'cred-iphone', label: 'iPhone', createdAt: '2026-11-21T00:00:00Z', lastUsedAt: '2026-11-21T00:00:00Z' },
     { id: 'cred-mac', label: 'Mac', createdAt: '2026-11-20T00:00:00Z' },
   ],
+  passkeyHere: true,
 }
 
 export const test = base.extend<{ signedIn: void }>({

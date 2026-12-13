@@ -10,6 +10,7 @@ import type { Env } from './env'
 
 // 登入：每個人用 passkey（Face ID／指紋／裝置密碼）登入，沒有密碼。
 // 第一次使用或換新裝置時，要有一次性的邀請連結（已登入的人在 App 裡產生，或用 scripts/invite.ts）。
+// 建立 passkey 卡住時，也可以用邀請連結「先進入」：這台裝置的登入狀態沒有綁 passkey，之後在「帳號」裡補建。
 //
 // KV 版面：
 //   user:<id>          { id, name, createdAt, credentials: [...], sessions: [...] }
@@ -36,7 +37,8 @@ export interface CredentialInfo {
 
 interface SessionRef {
   hash: string
-  credentialId: string
+  /** 沒有值：用邀請連結先進入、還沒建立 passkey */
+  credentialId?: string
   expiresAt: number
 }
 
@@ -58,8 +60,16 @@ interface StoredCredential {
 
 interface Session {
   userId: string
-  credentialId: string
+  credentialId?: string
   expiresAt: number
+}
+
+/** 目前的登入狀態：credentialId 沒有值代表這台裝置還沒建立 passkey */
+export interface SignedIn {
+  user: User
+  credentialId?: string
+  sessionHash: string
+  setCookie?: string
 }
 
 export interface Invite {
@@ -72,7 +82,8 @@ export interface Invite {
 
 interface Challenge {
   challenge: string
-  kind: 'login' | 'register'
+  /** register：用邀請連結建立；add：已登入、替目前這台裝置補建 */
+  kind: 'login' | 'register' | 'add'
   inviteHash?: string
   /** 建立 passkey 時寫進 passkey 的帳號 id，新帳號就用這個 */
   userId?: string
@@ -155,30 +166,33 @@ export const sessionCookie = (token: string, maxAge = SESSION_SECONDS) =>
   `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=${maxAge}`
 
 /** 目前登入的人；沒登入或過期回傳 undefined。快過期時順便延長，並給新的 cookie */
-export async function currentUser(req: Request, env: Env): Promise<{ user: User; setCookie?: string } | undefined> {
+export async function currentUser(req: Request, env: Env): Promise<SignedIn | undefined> {
   const token = cookieValue(req, SESSION_COOKIE)
   if (!token) return undefined
   const hash = await sha256(token)
   const session = await getJson<Session>(env, `sess:${hash}`)
   if (!session || session.expiresAt <= nowSeconds()) return undefined
   const user = await getUser(env, session.userId)
+  if (!user) return undefined
   // passkey 被刪掉（例如手機遺失）之後，用它登入的狀態也一起失效
-  if (!user || !user.credentials.some((c) => c.id === session.credentialId)) return undefined
-  if (session.expiresAt - nowSeconds() > RENEW_SECONDS) return { user }
+  if (session.credentialId && !user.credentials.some((c) => c.id === session.credentialId)) return undefined
+  const signedIn = { user, credentialId: session.credentialId, sessionHash: hash }
+  if (session.expiresAt - nowSeconds() > RENEW_SECONDS) return signedIn
   const expiresAt = nowSeconds() + SESSION_SECONDS
   await putJson(env, `sess:${hash}`, { ...session, expiresAt }, SESSION_SECONDS)
   user.sessions = user.sessions.map((s) => (s.hash === hash ? { ...s, expiresAt } : s))
   await saveUser(env, user)
-  return { user, setCookie: sessionCookie(token) }
+  return { ...signedIn, setCookie: sessionCookie(token) }
 }
 
-async function startSession(env: Env, user: User, credentialId: string) {
+/** credentialId 不給：用邀請連結先進入，還沒有 passkey */
+async function startSession(env: Env, user: User, credentialId?: string) {
   const token = randomToken()
   const hash = await sha256(token)
   const expiresAt = nowSeconds() + SESSION_SECONDS
-  await putJson(env, `sess:${hash}`, { userId: user.id, credentialId, expiresAt } satisfies Session, SESSION_SECONDS)
+  await putJson(env, `sess:${hash}`, { userId: user.id, ...(credentialId && { credentialId }), expiresAt } satisfies Session, SESSION_SECONDS)
   const live = user.sessions.filter((s) => s.expiresAt > nowSeconds())
-  user.sessions = [...live, { hash, credentialId, expiresAt }].slice(-MAX_SESSIONS)
+  user.sessions = [...live, { hash, ...(credentialId && { credentialId }), expiresAt }].slice(-MAX_SESSIONS)
   await saveUser(env, user)
   return sessionCookie(token)
 }
@@ -320,6 +334,14 @@ export async function registerVerify(
   if (user.credentials.some((c) => c.id === credential.id)) throw new AuthError(409, '這台裝置已經加入過了')
   // 邀請用一次就失效
   await env.TRIPS.delete(`invite:${hash}`)
+  await saveCredential(req, env, user, credential)
+  const setCookie = await startSession(env, user, credential.id)
+  return { user, setCookie }
+}
+
+type NewCredential = { id: string; publicKey: Uint8Array; counter: number; transports?: string[] }
+
+async function saveCredential(req: Request, env: Env, user: User, credential: NewCredential) {
   await putJson(env, `cred:${credential.id}`, {
     id: credential.id,
     userId: user.id,
@@ -327,9 +349,85 @@ export async function registerVerify(
     counter: credential.counter,
     transports: credential.transports,
   } satisfies StoredCredential)
+  const now = new Date().toISOString()
   user.credentials = [...user.credentials, { id: credential.id, label: deviceLabel(req.headers.get('user-agent') ?? ''), createdAt: now, lastUsedAt: now }]
-  const setCookie = await startSession(env, user, credential.id)
+}
+
+/**
+ * 用邀請連結先進入、不建立 passkey（建立 passkey 卡住時用）。邀請連結一樣用一次就失效。
+ * 這台裝置的登入狀態可以維持 30 天、常用會自動延長；之後在「帳號」裡補建 passkey。
+ */
+export async function joinWithoutPasskey(env: Env, body: { code?: unknown; name?: unknown }) {
+  const { invite, hash } = await readInvite(env, body.code)
+  const existing = invite.userId ? await getUser(env, invite.userId) : undefined
+  if (invite.userId && !existing) throw new AuthError(410, '這個帳號已經不存在')
+  const user: User = existing ?? {
+    id: randomToken(12),
+    name: cleanName(body.name),
+    createdAt: new Date().toISOString(),
+    credentials: [],
+    sessions: [],
+  }
+  await env.TRIPS.delete(`invite:${hash}`)
+  const setCookie = await startSession(env, user)
   return { user, setCookie }
+}
+
+// ---- 已登入、替目前這台裝置補建 passkey ----
+
+export async function addPasskeyOptions(req: Request, env: Env, signedIn: SignedIn) {
+  if (signedIn.credentialId) throw new AuthError(409, '這台裝置已經有 passkey 了')
+  const { user } = signedIn
+  const { rpID } = relyingParty(req)
+  const options = await generateRegistrationOptions({
+    rpName: '旅行手帖',
+    rpID,
+    userName: user.name,
+    userDisplayName: user.name,
+    userID: new Uint8Array(enc.encode(user.id)),
+    attestationType: 'none',
+    excludeCredentials: user.credentials.map((c) => ({ id: c.id })),
+    authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
+  })
+  const challengeId = await saveChallenge(env, { challenge: options.challenge, kind: 'add', userId: user.id })
+  return { options, challengeId }
+}
+
+/** 建好之後，目前的登入狀態改綁這把 passkey：之後從別台裝置移除它，這台也會跟著登出 */
+export async function addPasskeyVerify(
+  req: Request,
+  env: Env,
+  signedIn: SignedIn,
+  body: { challengeId?: unknown; response?: RegistrationResponseJSON },
+) {
+  const challenge = await takeChallenge(env, body.challengeId, 'add')
+  const { user, sessionHash } = signedIn
+  if (challenge.userId !== user.id) throw new AuthError(400, '登入流程對不起來，請再試一次')
+  if (!body.response) throw new AuthError(400, '資料不完整')
+  const { rpID, origin } = relyingParty(req)
+  const result = await verifyRegistrationResponse({
+    response: body.response,
+    expectedChallenge: challenge.challenge,
+    expectedOrigin: origin,
+    expectedRPID: rpID,
+    requireUserVerification: true,
+  }).catch(() => ({ verified: false as const, registrationInfo: undefined }))
+  if (!result.verified || !result.registrationInfo) throw new AuthError(400, '建立 passkey 沒有成功')
+  const { credential } = result.registrationInfo
+  if (user.credentials.some((c) => c.id === credential.id)) throw new AuthError(409, '這台裝置已經加入過了')
+  await saveCredential(req, env, user, credential)
+  await linkSession(env, user, sessionHash, credential.id)
+  return { user }
+}
+
+async function linkSession(env: Env, user: User, sessionHash: string, credentialId: string) {
+  const session = await getJson<Session>(env, `sess:${sessionHash}`)
+  if (session) {
+    const ttl = Math.max(60, session.expiresAt - nowSeconds())
+    await putJson(env, `sess:${sessionHash}`, { ...session, credentialId } satisfies Session, ttl)
+  }
+  user.sessions = user.sessions.map((s) => (s.hash === sessionHash ? { ...s, credentialId } : s))
+  await saveUser(env, user)
 }
 
 // ---- 已登入的人管理自己的裝置 ----
@@ -353,5 +451,5 @@ export async function renameUser(env: Env, user: User, name: unknown) {
   return next
 }
 
-/** 給網站看的帳號資料（不含 session 雜湊） */
-export const publicUser = (user: User) => ({ id: user.id, name: user.name, credentials: user.credentials })
+/** 給網站看的帳號資料（不含 session 雜湊）；passkeyHere：目前這台裝置有沒有建立 passkey */
+export const publicUser = (user: User, passkeyHere: boolean) => ({ id: user.id, name: user.name, credentials: user.credentials, passkeyHere })

@@ -18,6 +18,10 @@ interface AuthState {
   login: () => Promise<void>
   /** name：新旅伴自己填的名字 */
   join: (code: string, name?: string) => Promise<void>
+  /** 用邀請連結先進入，passkey 之後再到「帳號」裡建立 */
+  joinWithoutPasskey: (code: string, name?: string) => Promise<void>
+  /** 替目前這台裝置補建 passkey */
+  addPasskey: () => Promise<void>
   rename: (name: string) => Promise<void>
   logout: () => Promise<void>
   /** 重新抓帳號資料（例如刪了裝置之後） */
@@ -72,6 +76,19 @@ export const useAuth = create<AuthState>()((set, get) => {
       const { user } = await api.inviteVerify(code, challengeId, response)
       set({ status: 'signedIn', user })
       void useTrips.getState().refresh()
+    },
+
+    joinWithoutPasskey: async (code, name) => {
+      const { user } = await api.inviteSkip(code, name)
+      set({ status: 'signedIn', user })
+      void useTrips.getState().refresh()
+    },
+
+    addPasskey: async () => {
+      const { options, challengeId } = await api.passkeyOptions()
+      const response = await startRegistration({ optionsJSON: options as Parameters<typeof startRegistration>[0]['optionsJSON'] })
+      const { user } = await api.passkeyVerify(challengeId, response)
+      set({ user })
     },
 
     rename: async (name) => {

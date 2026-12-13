@@ -3,11 +3,13 @@ import type { Env } from './env'
 import {
   AuthError,
   SESSION_COOKIE,
+  addPasskeyOptions,
   cleanName,
   createInvite,
   currentUser,
   deviceLabel,
   inviteInfo,
+  joinWithoutPasskey,
   loginVerify,
   registerOptions,
   removeCredential,
@@ -128,6 +130,59 @@ describe('邀請連結', () => {
     const { options, challengeId } = await registerOptions(req, env, code, '  小美 ')
     expect(options.user).toMatchObject({ name: '小美', displayName: '小美' })
     expect(options.rp).toEqual({ name: '旅行手帖', id: 'trip.example.workers.dev' })
+    expect(options.authenticatorSelection).toMatchObject({ residentKey: 'required', userVerification: 'required' })
+    expect(challengeId.length).toBeGreaterThan(20)
+  })
+})
+
+describe('用邀請連結先進入（不建立 passkey）', () => {
+  /** 把 joinWithoutPasskey 給的 cookie 變成之後帶著它的請求 */
+  const withCookie = (setCookie: string) => new Request(`${site}/api/me`, { headers: { cookie: setCookie.split(';')[0] } })
+
+  it('新旅伴：建立沒有 passkey 的帳號並登入；邀請連結用一次就失效', async () => {
+    const { env, kv } = fakeEnv()
+    const { code } = await createInvite(env, { createdAt: '2026-11-21T00:00:00Z' })
+    await expect(joinWithoutPasskey(env, { code })).rejects.toMatchObject({ status: 400, message: '請輸入名字' })
+    const { user, setCookie } = await joinWithoutPasskey(env, { code, name: ' 小美 ' })
+    expect(user).toMatchObject({ name: '小美', credentials: [] })
+    expect(setCookie).toMatch(/^__Host-sid=[\w-]+; Path=\/; HttpOnly; Secure; SameSite=Strict; Max-Age=2592000$/)
+    const session = await currentUser(withCookie(setCookie), env)
+    expect(session?.user.name).toBe('小美')
+    expect(session?.credentialId).toBeUndefined()
+    expect([...kv.keys()].some((k) => k.startsWith('invite:'))).toBe(false)
+    await expect(joinWithoutPasskey(env, { code, name: '小美' })).rejects.toMatchObject({ status: 410 })
+  })
+
+  it('加新裝置的邀請：先進入的是原本那個帳號', async () => {
+    const { env } = fakeEnv()
+    await signedIn(env)
+    const { code } = await createInvite(env, { userId: 'u1', name: '她', createdAt: '2026-11-21T00:00:00Z' })
+    const { user, setCookie } = await joinWithoutPasskey(env, { code })
+    expect(user.id).toBe('u1')
+    expect(user.credentials.map((c) => c.id)).toEqual(['cred-a', 'cred-b'])
+    expect((await currentUser(withCookie(setCookie), env))?.user.id).toBe('u1')
+  })
+
+  it('刪掉別台裝置的 passkey，不會把先進入的這台登出', async () => {
+    const { env } = fakeEnv()
+    const { user } = await signedIn(env)
+    const { code } = await createInvite(env, { userId: 'u1', name: '她', createdAt: '2026-11-21T00:00:00Z' })
+    const { setCookie } = await joinWithoutPasskey(env, { code })
+    await removeCredential(env, (await currentUser(withCookie(setCookie), env))!.user, 'cred-a')
+    expect((await currentUser(withCookie(setCookie), env))?.user.id).toBe(user.id)
+  })
+
+  it('補建 passkey：已經有 passkey 的裝置不用再建；選項綁這個帳號、要求裝置驗證', async () => {
+    const { env } = fakeEnv()
+    const { req } = await signedIn(env)
+    const withPasskey = (await currentUser(req, env))!
+    await expect(addPasskeyOptions(req, env, withPasskey)).rejects.toMatchObject({ status: 409 })
+
+    const { code } = await createInvite(env, { createdAt: '2026-11-21T00:00:00Z' })
+    const { setCookie } = await joinWithoutPasskey(env, { code, name: '小美' })
+    const fresh = (await currentUser(withCookie(setCookie), env))!
+    const { options, challengeId } = await addPasskeyOptions(req, env, fresh)
+    expect(options.user).toMatchObject({ name: '小美', displayName: '小美' })
     expect(options.authenticatorSelection).toMatchObject({ residentKey: 'required', userVerification: 'required' })
     expect(challengeId.length).toBeGreaterThan(20)
   })
