@@ -22,7 +22,7 @@ registerSW({
 })
 
 // 樣式檔載完（或載入失敗）之後才觸發 load
-window.addEventListener('load', reloadIfUnstyled)
+window.addEventListener('load', () => void reloadIfUnstyled())
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

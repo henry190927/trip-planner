@@ -253,8 +253,16 @@ async function signedInRoutes(req: Request, env: Env, path: string, user: User, 
 export default {
   async fetch(req, env, ctx): Promise<Response> {
     const url = new URL(req.url)
-    // 網頁檔（wrangler.jsonc 設定成只有 /api/* 會先進到這裡，這行是保險）
-    if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req)
+    // 網頁檔（wrangler.jsonc 設定成只有 /api/* 和 /assets/* 會先進到這裡）
+    if (!url.pathname.startsWith('/api/')) {
+      const res = await env.ASSETS.fetch(req)
+      // 找不到的檔案，靜態檔設定會回首頁的 HTML。打包檔（/assets/）拿到 HTML 會被 service worker 當成樣式檔存起來，
+      // 之後每次打開都沒有樣式，所以打包檔找不到時一律回 404
+      if (url.pathname.startsWith('/assets/') && res.headers.get('content-type')?.includes('text/html')) {
+        return new Response('Not found', { status: 404, headers: { 'cache-control': 'no-store' } })
+      }
+      return res
+    }
 
     try {
       // 會改東西的請求只接受從網站本身送來的
