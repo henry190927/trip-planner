@@ -1,11 +1,43 @@
-import { useEffect } from 'react'
-import { AlertTriangle, ChevronDown, ExternalLink, Plane } from 'lucide-react'
-import type { Flight, Trip } from '../types'
+import { useEffect, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { AlertTriangle, ChevronDown, ExternalLink, Plane, X, ZoomIn } from 'lucide-react'
+import type { Flight, Tip, Trip } from '../types'
 import { formatDate } from '../lib/time'
 import { Card, Chip, MapButton, SectionTitle, Verify, gradient } from './ui'
 import { SleepyHouse, Sprout, Suitcase } from './illustrations'
 import DriverCard from './DriverCard'
 import { useChat } from '../lib/chatStore'
+
+/** 小提醒附的圖：手機上縮得很小，點一下全螢幕放大，可以左右上下捲動看 */
+function TipImage({ image }: { image: NonNullable<Tip['image']> }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} className="relative mt-3 block w-full" aria-label={`放大看：${image.alt}`}>
+        <img src={image.src} alt={image.alt} className="w-full rounded-2xl" loading="lazy" />
+        <span className="absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-full bg-ink/70 px-2.5 py-1 text-[11px] font-bold text-paper">
+          <ZoomIn className="size-3.5" />
+          點一下放大
+        </span>
+      </button>
+      {open &&
+        createPortal(
+          <div role="dialog" aria-label={image.alt} className="fixed inset-0 z-50 overflow-auto bg-paper">
+            <img src={image.src} alt={image.alt} className="w-[200vw] max-w-none" />
+            <button
+              type="button"
+              onClick={() => setOpen(false)}
+              aria-label="關閉"
+              className="pt-safe fixed right-3 top-3 flex size-11 items-center justify-center rounded-full bg-ink/80 text-paper"
+            >
+              <X className="size-6" />
+            </button>
+          </div>,
+          document.body,
+        )}
+    </>
+  )
+}
 
 function FlightCard({ flight }: { flight: Flight }) {
   return (
@@ -153,7 +185,7 @@ export default function InfoView({ trip }: { trip: Trip }) {
                   {tip.level === 'warn' && <Chip tone="warn">重要</Chip>}
                   <ChevronDown className="size-4 text-mute transition-transform group-open:rotate-180" />
                 </summary>
-                {tip.image && <img src={tip.image.src} alt={tip.image.alt} className="mt-3 w-full rounded-2xl" loading="lazy" />}
+                {tip.image && <TipImage image={tip.image} />}
                 <div className="mt-2 space-y-1.5 text-sm leading-relaxed text-mute">
                   {tip.body.map((b) => (
                     <p key={b}>{b}</p>

@@ -106,6 +106,20 @@ test('在「遇到狀況？」那一列左右滑，是捲動那一列，不會�
   await expect(page.getByRole('button', { name: /DAY 3/ })).toHaveAttribute('aria-pressed', 'true')
 })
 
+test('資訊分頁：小提醒附的圖，點一下全螢幕放大、可以關掉', async ({ page }) => {
+  const withMap = structuredClone(seoul2026)
+  const src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10"><rect width="10" height="10" fill="%2397d7ff"/></svg>')
+  withMap.tips.push({ title: '區域小地圖', tips: [{ title: '弘大附近', body: ['藍色是要逛的街'], image: { src, alt: '弘大小地圖' } }] })
+  await page.route('**/api/trips', (r) => r.fulfill({ json: { trips: [{ version: 1, trip: withMap, log: [] }] } }))
+  await page.goto(`./${trip}/info`)
+  await page.getByText('弘大附近').click()
+  await page.getByRole('button', { name: '放大看：弘大小地圖' }).click()
+  const dialog = page.getByRole('dialog', { name: '弘大小地圖' })
+  await expect(dialog.getByRole('img', { name: '弘大小地圖' })).toBeVisible()
+  await dialog.getByRole('button', { name: '關閉' }).click()
+  await expect(dialog).toHaveCount(0)
+})
+
 // 回歸測試：離開「交通 / 資訊 / 清單」分頁時曾經整頁空白（effect 回傳了 scrollTo 的 Promise）。
 // 當機發生在舊分頁退場動畫結束、真正卸載的時候，所以每次切換都要等動畫跑完再檢查。
 test('用底部導覽列切遍所有分頁，畫面都不會消失', async ({ page }) => {
