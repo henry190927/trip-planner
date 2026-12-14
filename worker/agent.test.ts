@@ -3,7 +3,7 @@ import { opsSchema } from '../src/schema'
 import { seoul2026 } from '../test/fixtures/seoul-2026-11'
 
 const trips = [seoul2026]
-import { checkAgentOps, linkKey, newOverlaps, normalizeOps, runAgent, searchDigest, transitLengthChanges, urlsIn, type ChatEvent, sensitiveData } from './agent'
+import { checkAgentOps, linkKey, newOverlaps, normalizeOps, runAgent, searchDigest, transitLengthChanges, urlsIn, withoutImages, type ChatEvent, sensitiveData } from './agent'
 import type { Env } from './env'
 import { GeminiError } from './gemini'
 
@@ -310,5 +310,17 @@ describe('不存的個資', () => {
         { notes: ['訂位代號 ABC123', '電話 010-1234-5678', '+82 51 123 4567', 'BR170 09:40 起飛', '訂單 1234 5678 9012 3456', '護照記得帶'] },
       ]),
     ).toEqual([])
+  })
+})
+
+describe('送給模型的行程資料', () => {
+  it('小提醒附的圖不送給模型，其他內容照舊', () => {
+    const src = `data:image/svg+xml;utf8,${'<g/>'.repeat(1000)}`
+    const trip = { ...seoul2026, tips: [{ title: '西面', tips: [{ title: '燈光節在哪裡', body: ['西面 1 番街'], image: { src, alt: '西面小地圖' } }] }] }
+    const sent = JSON.stringify(withoutImages(trip))
+    expect(sent).not.toContain('<g/>')
+    expect(sent).toContain('西面小地圖')
+    expect(sent).toContain('西面 1 番街')
+    expect(trip.tips[0].tips[0].image.src).toBe(src)
   })
 })

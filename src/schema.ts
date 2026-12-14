@@ -150,9 +150,22 @@ export const routeSchema = z.object({
 
 export const linkSchema = z.object({ label: z.string(), url: z.url() })
 
+/**
+ * 附在小提醒上的圖（例如手繪風的區域小地圖）。只收內嵌的圖片資料（data: 網址），不收外部連結：
+ * 圖跟行程一起存，要登入才看得到，也不會從別的網站載入東西
+ */
+export const imageSchema = z.object({
+  src: z
+    .string()
+    .max(400_000, '圖片太大了')
+    .regex(/^data:image\/(svg\+xml|png|jpeg|webp)[;,]/, '圖片要是內嵌的 data: 網址'),
+  alt: z.string(),
+})
+
 export const tipSchema = z.object({
   title: z.string(),
   body: z.array(z.string()),
+  image: imageSchema.optional(),
   level: z.enum(['info', 'warn']).optional(),
   links: z.array(linkSchema).optional(),
 })
@@ -331,7 +344,13 @@ const routeChangesSchema = z
   .partial()
 
 const tipChangesSchema = z
-  .object({ title: z.string().min(1), body: z.array(z.string()), level: z.enum(['info', 'warn']).nullable(), links: z.array(linkSchema).nullable() })
+  .object({
+    title: z.string().min(1),
+    body: z.array(z.string()),
+    level: z.enum(['info', 'warn']).nullable(),
+    links: z.array(linkSchema).nullable(),
+    image: imageSchema.nullable(),
+  })
   .partial()
 
 export const sectionOpSchemas = [

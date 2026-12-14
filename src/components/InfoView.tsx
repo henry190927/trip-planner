@@ -153,6 +153,7 @@ export default function InfoView({ trip }: { trip: Trip }) {
                   {tip.level === 'warn' && <Chip tone="warn">重要</Chip>}
                   <ChevronDown className="size-4 text-mute transition-transform group-open:rotate-180" />
                 </summary>
+                {tip.image && <img src={tip.image.src} alt={tip.image.alt} className="mt-3 w-full rounded-2xl" loading="lazy" />}
                 <div className="mt-2 space-y-1.5 text-sm leading-relaxed text-mute">
                   {tip.body.map((b) => (
                     <p key={b}>{b}</p>

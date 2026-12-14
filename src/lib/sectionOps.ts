@@ -51,6 +51,7 @@ const fieldNames: Record<string, string> = {
   body: '內容',
   level: '重要程度',
   links: '連結',
+  image: '圖片',
 }
 
 const fieldList = (changes: object) => [...new Set(Object.keys(changes).map((k) => fieldNames[k] ?? k))].join('、')

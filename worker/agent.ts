@@ -414,8 +414,17 @@ function systemPrompt(trip: Trip, viewer?: string, mode: AgentMode = 'edit') {
 - 換成備案就是狀態交換：換上來的就是行程，被換掉的變成備案（original 為 true 的是「原本排的」），換回去也是 use_alternative，不想要了可以 remove_alternative。usedAlternative 只是系統內部記錄，回答時不用提。
 
 # 目前的行程資料（JSON）
-${JSON.stringify(trip)}`
+${JSON.stringify(withoutImages(trip))}`
 }
+
+/** 小提醒附的圖（內嵌的圖片資料，可能好幾十 KB）不送給模型：佔篇幅又看不懂，換成一句說明 */
+export const withoutImages = (trip: Trip): Trip => ({
+  ...trip,
+  tips: trip.tips.map((section) => ({
+    ...section,
+    tips: section.tips.map((tip) => (tip.image ? { ...tip, image: { ...tip.image, src: '（圖片，不用改）' } } : tip)),
+  })),
+})
 
 const stripNulls = (value: unknown): unknown =>
   Array.isArray(value)

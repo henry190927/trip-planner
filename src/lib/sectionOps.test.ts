@@ -188,3 +188,25 @@ it('加清單項目時分組不存在就自動建立', () => {
   expect(r.trip.checklist.at(-1)).toMatchObject({ title: '慶生', items: [{ label: '蛋糕' }, { label: '卡片' }] })
   expect(r.changes.map((c) => c.text)).toEqual(['清單分組：慶生', '清單「慶生」：蛋糕', '清單「慶生」：卡片'])
 })
+
+describe('小提醒附圖', () => {
+  const svg = 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg"/>'
+
+  it('可以附內嵌的圖，也可以改掉或拿掉', () => {
+    const added = apply([{ op: 'add_tip', section: '西面', tip: { title: '燈光節在哪裡', body: ['西面 1 番街'], image: { src: svg, alt: '西面小地圖' } } }])
+    expect(added.errors).toEqual([])
+    expect(added.trip.tips.find((s) => s.title === '西面')?.tips[0].image).toEqual({ src: svg, alt: '西面小地圖' })
+    const removed = applyOps(added.trip, opsSchema.parse([{ op: 'update_tip', ref: '燈光節在哪裡', tipChanges: { image: null } }]))
+    expect(removed.errors).toEqual([])
+    expect(removed.trip.tips.find((s) => s.title === '西面')?.tips[0].image).toBeUndefined()
+    expect(removed.changes[0].text).toBe('資訊「西面」：燈光節在哪裡：圖片')
+  })
+
+  it('不收外部圖片網址（圖要跟行程一起存，不從別的網站載入）', () => {
+    const tip = (src: string) => [{ op: 'add_tip', section: '西面', tip: { title: 'x', body: [], image: { src, alt: '' } } }]
+    expect(opsSchema.safeParse(tip('https://example.com/map.png')).success).toBe(false)
+    expect(opsSchema.safeParse(tip('javascript:alert(1)')).success).toBe(false)
+    expect(opsSchema.safeParse(tip('data:text/html,<script>alert(1)</script>')).success).toBe(false)
+    expect(opsSchema.safeParse(tip(svg)).success).toBe(true)
+  })
+})
